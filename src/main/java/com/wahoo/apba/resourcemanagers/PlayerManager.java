@@ -381,7 +381,7 @@ public class PlayerManager
             wkConn = DBUtil.getReadOnlyDBConnection();
             wkStatement = wkConn.prepareStatement(CARDED_LIST_SQL);
             
-            wkStatement.setInt(1, 2023);
+            wkStatement.setInt(1, 2025);
             
             wkResultSet = wkStatement.executeQuery();
             
