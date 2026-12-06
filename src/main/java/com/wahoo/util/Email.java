@@ -6,6 +6,7 @@
 
 package com.wahoo.util;
 
+import java.io.FileInputStream;
 import java.sql.SQLException;
 import java.util.Date;
 import java.util.Properties;
@@ -33,6 +34,8 @@ import javax.mail.internet.MimeMultipart;
 public class Email
 {
 	private static final String EMAIL_SEP_CHARS = ",;:";
+	private static final String SMTP_ENV_FILE_PROPERTY = "sba.env";
+	private static final String DEFAULT_SMTP_ENV_FILE = ".env";
     
     /** Creates a new instance of Email */
     public Email ()
@@ -64,20 +67,10 @@ public class Email
 				wkStr.append("<").append(wkEmailRecipients[i]).append("> ");
 			}
 
-			Properties	wkProps = new Properties();
-			wkProps.put("mail.smtp.host", "smtp.gmail.com");
-			wkProps.put("mail.smtp.port", "465");
-			wkProps.put("mail.smtp.auth", "true");
-			wkProps.put("mail.smtp.socketFactory.port", "465");
-			wkProps.put("mail.smtp.socketFactory.class",
-					"javax.net.ssl.SSLSocketFactory");
-            //wkProps.put("mail.user", "cphillips");
-            //wkProps.put("mail.password", "buckeye");
-
-			Session wkSession = Session.getInstance(wkProps, new EmailAuthenticator("cmp1166@gmail.com", "rulg qtrl gjta kfdm"));
+			Session wkSession = createSmtpSession();
 			// create a message
 			MimeMessage wkMsg = new MimeMessage(wkSession);
-			wkMsg.setFrom(new InternetAddress(wkFromAddr));
+			wkMsg.setFrom(new InternetAddress(getConfiguredFromAddress(wkSession, wkFromAddr)));
 			//InternetAddress wkToAddress = new InternetAddress(wkToAddr);
 			wkMsg.setRecipients(Message.RecipientType.TO, wkEmailRecipients);
 			wkMsg.setSubject(inSubject);
@@ -127,10 +120,6 @@ public class Email
 			}
 
 
-			Properties	wkProps = new Properties();
-			wkProps.put("mail.smtp.host", "mail.wahoosoftware.com");
-			wkProps.put("mail.smtp.auth", "true");
-
 			// create and fill the first message part
 			MimeBodyPart wkMbp1 = new MimeBodyPart();
 			wkMbp1.setText(inBody);
@@ -154,11 +143,11 @@ public class Email
 				wkMp.addBodyPart(wkMbp2);
 			}
 
-			Session wkSession = Session.getInstance(wkProps, new EmailAuthenticator("cphillips@wahoosoftware.com", "apba--99"));
+			Session wkSession = createSmtpSession();
 
 			// create a message
 			MimeMessage wkMsg = new MimeMessage(wkSession);
-			wkMsg.setFrom(new InternetAddress(wkFromAddr));
+			wkMsg.setFrom(new InternetAddress(getConfiguredFromAddress(wkSession, wkFromAddr)));
 			wkMsg.setRecipients(Message.RecipientType.TO, wkEmailRecipients);
 			wkMsg.setSubject(inSubject);
 
@@ -176,6 +165,65 @@ public class Email
 		{
 			System.out.println("Email.sendMailWithAttachment(): No addresses to send email to!");
 		}
+	}
+
+	/**
+	 * Loads SMTP settings from a Java properties formatted .env file. The path
+	 * defaults to .env in the server's working directory and can be overridden
+	 * with the -Dsba.env=/path/to/file system property.
+	 */
+	private static Session createSmtpSession() throws Exception
+	{
+		String envFileName = System.getProperty(SMTP_ENV_FILE_PROPERTY, DEFAULT_SMTP_ENV_FILE);
+		Properties wkProps = new Properties();
+		try (FileInputStream wkInput = new FileInputStream(envFileName))
+		{
+			wkProps.load(wkInput);
+		}
+
+		String wkHost = requireSmtpSetting(wkProps, "mail.smtp.host");
+		String wkPort = requireSmtpSetting(wkProps, "mail.smtp.port");
+		String wkUser = requireSmtpSetting(wkProps, "mail.smtp.user");
+		String wkClientId = requireSmtpSetting(wkProps, "mail.smtp.oauth.client.id");
+		String wkRefreshToken = requireSmtpSetting(wkProps, "mail.smtp.oauth.refresh.token");
+		String wkAccessToken = OutlookOAuthTokenProvider.getAccessToken(
+				wkClientId, wkRefreshToken, wkProps.getProperty("mail.smtp.oauth.client.secret"));
+
+		wkProps.setProperty("mail.smtp.host", wkHost);
+		wkProps.setProperty("mail.smtp.port", wkPort);
+		wkProps.setProperty("mail.smtp.auth", "true");
+		wkProps.setProperty("mail.smtp.auth.mechanisms", "XOAUTH2");
+
+		// Use implicit SSL on port 465 and require STARTTLS on other ports so
+		// SMTP credentials are not sent over a plain connection.
+		if ("465".equals(wkPort))
+		{
+			wkProps.setProperty("mail.smtp.socketFactory.port", wkPort);
+			wkProps.setProperty("mail.smtp.socketFactory.class", "javax.net.ssl.SSLSocketFactory");
+		}
+		else
+		{
+			wkProps.setProperty("mail.smtp.starttls.enable", "true");
+		}
+
+		return Session.getInstance(wkProps, new EmailAuthenticator(wkUser, wkAccessToken));
+	}
+
+	private static String requireSmtpSetting(Properties inProps, String inKey)
+	{
+		String wkValue = inProps.getProperty(inKey);
+		if (wkValue == null || wkValue.trim().length() == 0)
+		{
+			throw new IllegalStateException("Missing required SMTP setting '" + inKey + "' in .env file");
+		}
+		return wkValue.trim();
+	}
+
+	private static String getConfiguredFromAddress(Session inSession, String inDefaultAddress)
+	{
+		String wkFromAddress = inSession.getProperty("mail.smtp.from");
+		return wkFromAddress == null || wkFromAddress.trim().length() == 0
+				? inDefaultAddress : wkFromAddress.trim();
 	}
 
 	/**
