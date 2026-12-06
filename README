@@ -1,0 +1,6 @@
+# SBABase
+
+This repository builds the `sba.jar` library used by the NABL web application.
+
+For Outlook.com SMTP OAuth setup, deployment configuration, and ongoing token
+maintenance, see [docs/email-authentication.md](docs/email-authentication.md).

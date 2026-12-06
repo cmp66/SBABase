@@ -20,6 +20,9 @@ pom.xml.versionsBackup
 target/
 out/
 
+# Server SMTP credentials
+.env
+
 # ClearCase Remote Client metadata files
 *.copyarea.db
 
